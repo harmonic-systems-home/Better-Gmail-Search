@@ -30,7 +30,7 @@
 
   function build() {
     host = document.createElement('div');
-    host.id = 'fragment-search-host';
+    host.id = 'better-gmail-search-host';
     // Keep Gmail's keyboard shortcuts out of the panel ("c" would compose).
     for (const t of ['keydown', 'keypress', 'keyup']) host.addEventListener(t, (e) => e.stopPropagation());
     root = host.attachShadow({ mode: 'closed' });
@@ -40,7 +40,7 @@
 
     const panel = el('div', 'panel');
     panel.setAttribute('role', 'dialog');
-    panel.setAttribute('aria-label', 'Fragment search');
+    panel.setAttribute('aria-label', 'Better search');
 
     const head = el('div', 'head');
     const input = el('input', 'q');
@@ -427,13 +427,13 @@
   // header has no slot for it; re-placed every 2 seconds and on resize.
   function placeButton() {
     const form = [...document.querySelectorAll('form[role="search"]')].find((f) => f.getClientRects().length);
-    let b = document.getElementById('fragment-search-button');
+    let b = document.getElementById('better-gmail-search-button');
     if (!form) { if (b) b.hidden = true; return; }
     if (!b) {
       b = document.createElement('button');
-      b.id = 'fragment-search-button';
+      b.id = 'better-gmail-search-button';
       b.type = 'button';
-      b.textContent = 'Fragment search';
+      b.textContent = 'Better search';
       b.title = 'Search recent mail by any part of a word (⌥⇧F)';
       b.addEventListener('click', (e) => { e.preventDefault(); (isOpen() ? hide : show)(); });
       document.documentElement.append(b);

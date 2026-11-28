@@ -1,6 +1,6 @@
 # Privacy
 
-Fragment Search for Gmail reads the conversation list on mail.google.com,
+Better Gmail Search reads the conversation list on mail.google.com,
 in your own signed-in browser, so it can search it. That list includes the
 names and addresses of the people in each conversation, the subject, the
 preview text and the date. If you ask it to search message text too, it

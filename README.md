@@ -1,11 +1,11 @@
-# Fragment Search for Gmail
+# Better Gmail Search
 
 Gmail's search matches whole words only. `smith` doesn't find mail from
 `jsmith@example.com`, and wildcards like `*smith*` aren't supported. This
 Chrome extension searches your recent mail by **any part** of a name,
 address, subject or preview text.
 
-In Gmail, click **Fragment search** (right of Gmail's search box), press
+In Gmail, click **Better search** (right of Gmail's search box), press
 **⌥⇧F** (Option+Shift+F on a Mac, Alt+Shift+F elsewhere), or click the
 toolbar button, then type. The toolbar button is under Chrome's puzzle-piece
 menu until you pin it. To change the shortcut, go to
@@ -92,5 +92,5 @@ file.
 - **Tests:** `npm test` (the matching logic).
 - **Store zip:** `npm run zip` writes `dist/better-gmail-search.zip`.
 
-Status: personal prototype, 0.1.0. See [PRIVACY.md](PRIVACY.md) for the store
+Status: prototype, 0.1.0. MIT licensed (see [LICENSE](LICENSE)). See [PRIVACY.md](PRIVACY.md) for the store
 privacy statement.
