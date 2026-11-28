@@ -1,10 +1,10 @@
 {
-  "name": "gmail-fragment-search",
+  "name": "better-gmail-search",
   "version": "0.1.0",
   "private": true,
   "description": "Chrome extension: find recent Gmail by any part of a name, address, subject or preview.",
   "scripts": {
     "test": "node --test test/*.test.js",
-    "zip": "rm -f dist/fragment-search.zip && mkdir -p dist && zip -r dist/fragment-search.zip manifest.json src icons -x 'icons/icon.svg'"
+    "zip": "rm -f dist/better-gmail-search.zip && mkdir -p dist && zip -r dist/better-gmail-search.zip manifest.json src icons -x 'icons/icon.svg'"
   }
 }

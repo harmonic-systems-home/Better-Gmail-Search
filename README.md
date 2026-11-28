@@ -30,6 +30,15 @@ result, or ⌘-click to open it in a new tab. Esc closes the panel. Later opens
 pick up only the new mail. You can switch the range to 7 days, 90 days or a
 year.
 
+**Message text.** Click **Also search message text (slow)** to search the
+full text of each conversation too, including everyone it was sent or copied
+to. It opens the conversations one by one in the background tab, about one a
+second, so a month of mail (~1,700 conversations) takes about 30 minutes. A
+progress bar shows how far it has got and how long is left, and you can keep
+searching while it reads; matches found only in the text show the words
+around them, in italics. **Stop** pauses it and the button then reads the
+rest.
+
 ## How it works
 
 There's no Google Cloud project, API key or extra sign-in. The extension
@@ -43,25 +52,37 @@ reads Gmail's own page, the same way you see it:
    clicking Gmail's "Older" arrow. Each page goes back to your tab, and the
    reading tab closes when it's done.
 3. `panel.js` keeps the list in memory and filters it as you type
-   (`match.js`: every word must appear somewhere, ignoring case and accents).
+   (`match.js`: the search operators above, ignoring case and accents).
+4. For message text, the background tab opens each conversation the normal
+   way, the same as clicking it, and `bodies.js` reads its messages. The
+   panel asks for one conversation at a time, at most one a second.
 
 Nothing is written to disk or sent anywhere. Reloading Gmail forgets the
-list.
+list and the message text.
+
+**Why so slow for message text:** Gmail's print view gives a conversation's
+text much faster, but asking for it about 11 times a second got the account
+an "Unusual Usage - Account Temporarily Locked" answer after a few hundred
+conversations (2026-11-27). Normal Gmail kept working. Reading at the pace of
+a person clicking through mail avoids that.
 
 **Why a tab and not a hidden frame:** Gmail loads fine in a hidden iframe,
 but then it writes its location to the top window, so your own view jumps to
 the search. This was tested on 2026-11-27.
 
-**What it can't see:** only what Gmail's list shows. That includes the
-people in each conversation (for mail you sent, the recipients), the subject
-and the preview text. It doesn't search message bodies beyond the preview.
+**What it searches:** until you add message text, only what Gmail's list
+shows: the people in each conversation (mostly whoever sent a message in
+it), the subject and the preview text. With message text, also every
+message's text and its To and Cc lists. Attachments and labels aren't
+searched.
 
 ## Fragile parts
 
-`gmail-list.js` depends on Gmail's markup (`tr.zA`, `span[email]`,
-`data-legacy-thread-id`, …), which Google changes without notice. When
-searches start failing or the scan says "Gmail stopped answering", check
-those selectors first. They're all listed at the top of that file.
+`gmail-list.js` and `bodies.js` depend on Gmail's markup (`tr.zA`,
+`span[email]`, `data-legacy-thread-id`, `div.a3s`, …), which Google changes
+without notice. When searches start failing or a scan says "Gmail stopped
+answering", check those selectors first. They're listed at the top of each
+file.
 
 ## Development
 
@@ -69,7 +90,7 @@ those selectors first. They're all listed at the top of that file.
   this folder. After a change, click the reload icon on the card and reload
   Gmail.
 - **Tests:** `npm test` (the matching logic).
-- **Store zip:** `npm run zip` writes `dist/fragment-search.zip`.
+- **Store zip:** `npm run zip` writes `dist/better-gmail-search.zip`.
 
 Status: personal prototype, 0.1.0. See [PRIVACY.md](PRIVACY.md) for the store
 privacy statement.

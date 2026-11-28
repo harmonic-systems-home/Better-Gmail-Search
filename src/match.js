@@ -1,5 +1,6 @@
 // Matching. A query is searched in each conversation's names, addresses,
-// subject and preview, ignoring case and accents.
+// subject and preview, and its message text once read, ignoring case and
+// accents.
 //
 //   smith            any part of a word: matches jsmith@example.com
 //   john harbor      both (AND is the default)
@@ -122,7 +123,7 @@ const FragmentMatch = (() => {
   // includes newlines, but words from two fields rarely form a phrase.
   function haystack(row) {
     return fold(
-      [...row.people.flatMap((p) => [p.name, p.email]), row.subject, row.snippet].join('\n')
+      [...row.people.flatMap((p) => [p.name, p.email]), row.subject, row.snippet, row.body || ''].join('\n')
     );
   }
 

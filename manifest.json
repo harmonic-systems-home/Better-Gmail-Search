@@ -14,18 +14,33 @@
   },
   "commands": {
     "_execute_action": {
-      "suggested_key": { "default": "Alt+Shift+F" },
+      "suggested_key": {
+        "default": "Alt+Shift+F"
+      },
       "description": "Open fragment search"
     }
   },
   "background": {
     "service_worker": "src/background.js"
   },
-  "host_permissions": ["https://mail.google.com/*"],
+  "permissions": [
+    "storage"
+  ],
+  "host_permissions": [
+    "https://mail.google.com/*"
+  ],
   "content_scripts": [
     {
-      "matches": ["https://mail.google.com/mail/*"],
-      "js": ["src/gmail-list.js", "src/scan-tab.js", "src/match.js", "src/panel.js"],
+      "matches": [
+        "https://mail.google.com/mail/*"
+      ],
+      "js": [
+        "src/gmail-list.js",
+        "src/bodies.js",
+        "src/scan-tab.js",
+        "src/match.js",
+        "src/panel.js"
+      ],
       "run_at": "document_idle"
     }
   ]

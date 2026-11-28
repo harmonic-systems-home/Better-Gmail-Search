@@ -2,8 +2,9 @@
 // it. The first open reads the past N days of conversations, in a
 // background tab (scan-tab.js), with a progress bar; results fill in while
 // it reads. Later opens top
-// up with new mail. Everything stays in this tab's memory; reloading Gmail
-// forgets it.
+// up with new mail. "Also search message text" then reads each
+// conversation's text (bodies.js), with its own progress bar. Everything
+// stays in this tab's memory; reloading Gmail forgets it.
 
 /* global FragmentMatch */
 (() => {
@@ -20,7 +21,10 @@
     error: '',
     selected: 0,
     shown: [],
+    texts: new Map(), // id -> message text, once read
+    bodies: { wanted: false, running: null, done: 0, total: 0, error: '' }, // running: AbortController
   };
+  const BODY_PACE_MS = 1000; // at most one conversation a second
 
   let host, root, els;
 
@@ -41,7 +45,7 @@
     const head = el('div', 'head');
     const input = el('input', 'q');
     input.type = 'search';
-    input.placeholder = 'Part of a name, address or subject';
+    input.placeholder = 'Part of a name, address, subject…';
     input.spellcheck = false;
     input.autocomplete = 'off';
     const days = el('select', 'days');
@@ -66,7 +70,9 @@
     const refresh = el('button', 'link');
     refresh.type = 'button';
     refresh.textContent = 'Refresh';
-    status.append(statusText, refresh);
+    const bodyBtn = el('button', 'link');
+    bodyBtn.type = 'button';
+    status.append(statusText, refresh, bodyBtn);
     const list = el('ul', 'list');
     list.setAttribute('role', 'listbox');
     const more = el('div', 'more');
@@ -75,7 +81,7 @@
     root.append(panel);
     document.documentElement.append(host);
 
-    els = { panel, input, days, close, bar, fill, statusText, refresh, list, more };
+    els = { panel, input, days, close, bar, fill, statusText, refresh, bodyBtn, list, more };
 
     let t;
     input.addEventListener('input', () => {
@@ -89,6 +95,10 @@
     });
     close.addEventListener('click', hide);
     refresh.addEventListener('click', fullScan);
+    bodyBtn.addEventListener('click', () => {
+      if (state.bodies.running) { state.bodies.wanted = false; stopBodies(); render(); }
+      else readBodies();
+    });
   }
 
   function el(tag, cls) {
@@ -147,6 +157,7 @@
   // here, and we answer "next" or "stop".
   function runScan({ onRows, stopWhen }) {
     stopScan();
+    stopBodies();
     const port = chrome.runtime.connect({ name: 'panel' });
     state.scanning = port;
     state.error = '';
@@ -157,6 +168,7 @@
       if (error) state.error = error;
       else state.scannedAt = Date.now();
       try { port.disconnect(); } catch {}
+      if (!error && state.bodies.wanted) readBodies();
       render();
     };
     port.onMessage.addListener((msg) => {
@@ -188,7 +200,7 @@
       onRows(rows) {
         // Keep showing the old results until the new scan has some.
         if (!swapped) { state.rows = fresh; swapped = true; }
-        for (const r of rows) fresh.set(r.id, r);
+        for (const r of rows) fresh.set(r.id, withText(r));
       },
     });
   }
@@ -199,24 +211,133 @@
     runScan({
       onRows(rows) {
         fresh = rows.every((r) => state.rows.get(r.id)?.dateTitle === r.dateTitle);
-        for (const r of rows) state.rows.set(r.id, r);
+        for (const r of rows) {
+          // A newer message in the conversation: its text needs reading again.
+          if (state.rows.get(r.id)?.dateTitle !== r.dateTitle) state.texts.delete(r.id);
+          state.rows.set(r.id, withText(r));
+        }
       },
       stopWhen: () => fresh,
     });
   }
 
+  function withText(r) {
+    const t = state.texts.get(r.id);
+    if (t !== undefined) r.body = t;
+    return r;
+  }
+
+  // Reads the text of every conversation not read yet, newest first, one at
+  // a time in a background Gmail tab (bodies.js), at most one a second so
+  // it looks like ordinary reading to Google. A conversation that won't open
+  // is searched without its text; five in a row stop the run. If the
+  // connection drops (Chrome can stop an extension's background worker),
+  // it picks up where it was, up to five times without progress.
+  function readBodies(resuming = false) {
+    const b = state.bodies;
+    if (b.running || state.scanning) { b.wanted = true; return; }
+    const todo = [...state.rows.values()].filter((r) => !state.texts.has(r.id)).sort((x, y) => y.time - x.time);
+    b.wanted = true;
+    b.error = '';
+    if (!resuming) { b.skipped = 0; b.restarts = 0; }
+    b.total = state.rows.size;
+    b.done = b.total - todo.length;
+    b.doneAtStart = b.done;
+    b.startedAt = Date.now();
+    if (!todo.length) { render(); return; }
+    const port = chrome.runtime.connect({ name: 'panel' });
+    b.running = port;
+    let next = 0;
+    let failedInARow = 0;
+    let sentAt = 0;
+    const finish = (error) => {
+      if (b.running !== port) return;
+      b.running = null;
+      if (error) { b.error = error; b.wanted = false; }
+      try { port.postMessage({ type: 'stop' }); port.disconnect(); } catch {}
+      render();
+    };
+    const ask = () => {
+      if (b.running !== port) return;
+      if (next >= todo.length) return finish();
+      const id = todo[next++].id;
+      setTimeout(() => {
+        if (b.running !== port) return;
+        sentAt = Date.now();
+        port.postMessage({ type: 'read', id });
+      }, Math.max(0, sentAt + BODY_PACE_MS - Date.now()));
+    };
+    port.onMessage.addListener((msg) => {
+      if (b.running !== port) return;
+      if (msg.type === 'error') return finish(msg.message);
+      if (msg.type === 'ready') return ask();
+      if (msg.type !== 'text') return;
+      if (msg.text == null) {
+        b.skipped++;
+        if (++failedInARow >= 5) return finish('Gmail stopped opening conversations.');
+      } else failedInARow = 0;
+      b.restarts = 0;
+      const t = msg.text || '';
+      state.texts.set(msg.id, t);
+      const r = state.rows.get(msg.id);
+      if (r) { r.body = t; r._hay = null; }
+      b.done++;
+      soon();
+      ask();
+    });
+    port.onDisconnect.addListener(() => {
+      if (b.running !== port) return;
+      b.running = null;
+      if (++b.restarts > 5) return finish('The reading kept stopping.');
+      setTimeout(() => { if (b.wanted && !b.running) readBodies(true); }, 2000);
+    });
+    port.postMessage({ type: 'start', mode: 'bodies', days: state.days, base: location.origin + location.pathname });
+    render();
+  }
+
+  function stopBodies() {
+    const port = state.bodies.running;
+    state.bodies.running = null;
+    if (port) { try { port.postMessage({ type: 'stop' }); port.disconnect(); } catch {} }
+  }
+
+  // Re-render at most a few times a second while text arrives.
+  let soonTimer = 0;
+  function soon() {
+    if (!soonTimer) soonTimer = setTimeout(() => { soonTimer = 0; render(); }, 300);
+  }
+
   function render() {
     if (!els || !isOpen()) return;
     const scanning = !!state.scanning;
-    els.bar.hidden = !scanning;
-    els.fill.style.width = `${Math.round(state.progress * 100)}%`;
-    els.refresh.hidden = scanning;
+    const b = state.bodies;
+    const reading = !!b.running;
+    const bodyShare = b.total ? b.done / b.total : 0;
+    els.bar.hidden = !scanning && !reading;
+    els.fill.style.width = `${Math.round((scanning ? state.progress : bodyShare) * 100)}%`;
+    els.refresh.hidden = scanning || reading;
+    const textsRead = [...state.rows.keys()].filter((id) => state.texts.has(id)).length;
+    const allRead = state.rows.size > 0 && textsRead === state.rows.size;
+    els.bodyBtn.hidden = scanning || (!reading && allRead);
+    els.bodyBtn.textContent = reading ? 'Stop' : textsRead ? 'Read the rest of the message text' : 'Also search message text (slow)';
 
     const n = state.rows.size.toLocaleString();
     const span = state.days === 365 ? 'the past year' : `the past ${state.days} days`;
     if (state.error) els.statusText.textContent = `${state.error} `;
     else if (scanning) els.statusText.textContent = `Reading Gmail… ${n} conversations so far (${Math.round(state.progress * 100)}%)`;
-    else els.statusText.textContent = `${n} conversations from ${span}, read ${ago(state.scannedAt)}. `;
+    else if (reading) {
+      const fresh = b.done - b.doneAtStart;
+      const left = fresh >= 10 ? ((Date.now() - b.startedAt) / fresh) * (b.total - b.done) : (b.total - b.done) * 1500;
+      const mins = Math.round(left / 60000);
+      els.statusText.textContent = `Reading message text… ${b.done.toLocaleString()} of ${b.total.toLocaleString()}, `
+        + `${mins < 1 ? 'under a minute' : mins === 1 ? 'about a minute' : `about ${mins} minutes`} left. You can keep searching. `;
+    }
+    else {
+      const text = b.error ? `Message text stopped: ${b.error} `
+        : allRead ? `Message text included${b.skipped ? ` (${b.skipped.toLocaleString()} wouldn't open)` : ''}. `
+        : textsRead ? `Message text read for ${textsRead.toLocaleString()}. ` : '';
+      els.statusText.textContent = `${n} conversations from ${span}, read ${ago(state.scannedAt)}. ${text}`;
+    }
 
     const ts = FragmentMatch.parse(els.input.value);
     const all = !ts.empty
@@ -227,7 +348,7 @@
 
     els.list.replaceChildren(...state.shown.map((r, i) => item(r, ts, i)));
     if (ts.empty) els.more.textContent = 'Any part of a word: "smith" finds jsmith@example.com. Also: OR, -word, "whole word", ( ).';
-    else if (!all.length) els.more.textContent = scanning ? 'No matches yet…' : 'No matches.';
+    else if (!all.length) els.more.textContent = scanning || reading ? 'No matches yet…' : 'No matches.';
     else if (all.length > MAX_SHOWN) els.more.textContent = `Showing the newest ${MAX_SHOWN} of ${all.length.toLocaleString()}. Type more to narrow it.`;
     else els.more.textContent = `${all.length.toLocaleString()} match${all.length === 1 ? '' : 'es'}.`;
   }
@@ -260,7 +381,17 @@
     const subj = el('div', r.unread ? 'subj unread' : 'subj');
     subj.append(marked(r.subject || '(no subject)', ts));
     const snip = el('div', 'snip');
-    snip.append(marked(r.snippet, ts));
+    // A match found only in the message text: show the text around it.
+    const inBody = r.body && !FragmentMatch.ranges(r.snippet, ts).length && FragmentMatch.ranges(r.body, ts)[0];
+    if (inBody) {
+      const from = Math.max(0, inBody[0] - 60);
+      const cut = r.body.slice(from, from + 220).replace(/\s+/g, ' ');
+      snip.className = 'snip body';
+      snip.title = 'Found in the message text';
+      snip.append(from ? '…' : '', marked(cut, ts));
+    } else {
+      snip.append(marked(r.snippet, ts));
+    }
     li.append(top, subj, snip);
     return li;
   }
@@ -359,6 +490,8 @@
     .subj, .snip { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .subj.unread { font-weight: 700; }
     .snip { color: var(--dim); font-size: 13px; }
+    .snip.body { font-style: italic; }
+    .status .link { margin-left: 6px; }
     mark { background: var(--mark); color: inherit; border-radius: 2px; }
     .more { padding: 8px 14px 12px; font-size: 12px; color: var(--dim); border-top: 1px solid var(--line); }
   `;
